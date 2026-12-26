@@ -1,0 +1,330 @@
+# Olympus OM-2 - maquette mecanique en pieces detachees
+# Origine = centre de l'image sur le plan film. X+ = cote rembobinage, Y+ = arriere (dos), Z+ = haut.
+# Pour recaler : modifier la feuille "Cotes" puis relancer ce script.
+import FreeCAD as App, Part, math
+V = App.Vector
+DOC = "Olympus_OM2"
+doc = App.ActiveDocument
+if doc is None or doc.getObject("Cotes") is None or doc.getObject("Presse_film") is None:   # sinon : met a jour le document actif
+    doc = App.newDocument(DOC)
+
+P, M, H = "Publiee", "Relevee sur photo du manuel (+/- 1 mm)", "HYPOTHESE - a mesurer"
+COTES = [
+ ("eclate", 0, "0-1", "Affichage", "Vue eclatee : 0 = assemble, 1 = eclate"),
+ ("ouverture_dos", 0, "deg", "Affichage", "Angle d'ouverture du dos autour de la charniere"),
+ ("larg", 136, "mm", P, "Largeur du boitier"),
+ ("haut", 83, "mm", P, "Hauteur du boitier (sans griffe)"),
+ ("prof", 50, "mm", P, "Profondeur bride de monture - dos"),
+ ("tirage", 46.0, "mm", P, "Bride de monture - plan film (tolerance SAV +/- 0,02)"),
+ ("fen_l", 36, "mm", P, "Fenetre film, largeur"),
+ ("fen_h", 24, "mm", P, "Fenetre film, hauteur"),
+ ("miroir_l", 36.6, "mm", P, "Miroir, largeur"),
+ ("miroir_h", 30.2, "mm", P, "Miroir, longueur"),
+ ("rail_dy", 0.2, "mm", P, "Rails exterieurs plus hauts que les rails interieurs (canal film)"),
+ ("gorge", 46.0, "mm", P, "Diametre de passage de la monture"),
+ ("axe_x", 5.5, "mm", M, "Decalage axe optique / milieu du boitier, vers le rembobinage"),
+ ("axe_z", 31.4, "mm", M, "Hauteur de l'axe optique depuis la semelle"),
+ ("capot_z", 65, "mm", M, "Hauteur du plat du capot depuis la semelle"),
+ ("joint_z", 55.4, "mm", M, "Hauteur de la jonction capot / dos"),
+ ("semelle_h", 5, "mm", M, "Hauteur de la semelle"),
+ ("rail_int_z", 13.3, "mm", M, "Rails interieurs : entraxe a l'axe optique"),
+ ("rail_int_l", 1.9, "mm", M, "Rails interieurs : largeur"),
+ ("rail_ext_z", 18.5, "mm", M, "Rails exterieurs : entraxe a l'axe optique"),
+ ("rail_ext_l", 1.6, "mm", M, "Rails exterieurs : largeur"),
+ ("pion_x", 29.2, "mm", M, "Pions guide-film : X"),
+ ("pion_z", 18.8, "mm", M, "Pions guide-film : +/- Z"),
+ ("pres_l", 58, "mm", M, "Presse-film, largeur"),
+ ("pres_h", 38.5, "mm", M, "Presse-film, hauteur"),
+ ("cass_x", 44.8, "mm", M, "Axe cassette / rembobinage : X"),
+ ("cass_y", -11.5, "mm", M, "Axe cassette / rembobinage : Y"),
+ ("bob_x", -57.3, "mm", M, "Axe bobine receptrice / levier : X"),
+ ("bob_y", -10.5, "mm", M, "Axe bobine receptrice / levier : Y"),
+ ("pign_x", -41, "mm", M, "Axe du pignon : X"),
+ ("corps_av", 27, "mm", M, "Plan film - face avant du corps"),
+ ("rideau_y", 3.0, "mm", H, "Recul du rideau devant le plan film"),
+ ("rail_haut", 1.5, "mm", H, "Hauteur des rails interieurs au-dessus du fond du chassis"),
+ ("pres_ep", 1.0, "mm", H, "Epaisseur du presse-film"),
+ ("dos_ep", 1.5, "mm", H, "Epaisseur de la porte"),
+ ("retour_y", 12, "mm", H, "Longueur du retour de porte cote verrou"),
+ ("gor_l", 1.4, "mm", H, "Largeur des gorges anti-lumiere"),
+ ("gor_p", 3.3, "mm", H, "Profondeur des gorges anti-lumiere"),
+ ("char_dx", 3.2, "mm", H, "Axe de charniere : retrait depuis le flanc"),
+ ("char_y", 1.8, "mm", H, "Axe de charniere : Y"),
+ ("char_d", 1.6, "mm", H, "Diametre de l'axe de charniere"),
+]
+sh = doc.getObject("Cotes")
+if sh is None:
+    sh = doc.addObject("Spreadsheet::Sheet", "Cotes")
+    for c, t in zip("ABCDE", ("Cote", "Valeur", "Unite", "Fiabilite", "Description")): sh.set(c + "1", t)
+    sh.setStyle("A1:E1", "bold", "add")
+    for c, w in zip("ABCDE", (110, 70, 50, 260, 460)): sh.setColumnWidth(c, w)
+lig = 2
+while sh.getContents("A%d" % lig): lig += 1
+CALC = [("char_x", "=-(larg / 2 + axe_x) + char_dx", "mm", "Calculee", "Axe de charniere : X")]
+for n, v, u, f, d in COTES + CALC:              # n'ajoute que les cotes absentes : tes valeurs sont conservees
+    if sh.getCellFromAlias(n): continue
+    for c, t in zip("ABCDE", (n, str(v), u, f, d)): sh.set(c + str(lig), t)
+    sh.setAlias("B%d" % lig, n)
+    sh.setBackground("B%d:B%d" % (lig, lig), {P: (.80, .93, .80), M: (1., .95, .75), H: (1., .80, .75)}.get(f, (.85, .9, 1.)))
+    lig += 1
+doc.recompute()
+C = lambda n: float(sh.get(n))
+
+# ---------- cotes derivees
+W, AX, AZ = C("larg"), C("axe_x"), C("axe_z")
+L, R = -(W/2 + AX), W/2 - AX
+ZB, ZT, ZJ = -AZ, C("capot_z") - AZ, C("joint_z") - AZ
+ZS, ZP = ZB + C("semelle_h"), C("haut") - AZ
+YF, YR, YM = -C("corps_av"), C("prof") - C("tirage"), -C("tirage")
+DE = C("dos_ep"); YD = YR - DE
+CX, CY, BX, BY, PX = C("cass_x"), C("cass_y"), C("bob_x"), C("bob_y"), C("pign_x")
+PY = -6.05
+HX, HY, HR = C("char_x"), C("char_y"), C("char_d")/2
+FL, FH = C("fen_l")/2, C("fen_h")/2
+RD = C("rail_dy"); RY = -C("retour_y")
+ZSK = ZJ - 2.5      # bas de la jupe avant du capot
+ZD0, ZD1 = ZS + .2, ZJ - .2
+
+# ---------- outils
+def box(x0, x1, y0, y1, z0, z1): return Part.makeBox(x1-x0, y1-y0, z1-z0, V(x0, y0, z0))
+def cz(x, y, r, z0, z1): return Part.makeCylinder(r, z1-z0, V(x, y, z0), V(0, 0, 1))
+def cy(x, z, r, y0, y1): return Part.makeCylinder(r, y1-y0, V(x, y0, z), V(0, 1, 0))
+def poly(pts): return Part.makePolygon(pts + [pts[0]])
+def pxy(pts, z0, z1): return Part.Face(poly([V(x, y, z0) for x, y in pts])).extrude(V(0, 0, z1-z0))
+def pxz(pts, y0, y1): return Part.Face(poly([V(x, y0, z) for x, z in pts])).extrude(V(0, y1-y0, 0))
+def pyz(pts, x0, x1): return Part.Face(poly([V(x0, y, z) for y, z in pts])).extrude(V(x1-x0, 0, 0))
+def fuse(a, *b):
+    s = a.multiFuse(list(b)) if b else a
+    return s.removeSplitter()
+def cut(a, *b):
+    for t in b: a = a.cut(t)
+    return a
+def inset(p, d):
+    n = len(p); lines = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = p[i], p[(i+1) % n]
+        l = math.hypot(x1-x0, y1-y0); nx, ny = -(y1-y0)/l, (x1-x0)/l
+        lines.append((x0+nx*d, y0+ny*d, x1-x0, y1-y0))
+    out = []
+    for i in range(n):
+        x1, y1, a, b = lines[i-1]; x2, y2, c, e = lines[i]
+        t = ((x2-x1)*e - (y2-y1)*c) / (a*e - b*c)
+        out.append((x1+a*t, y1+b*t))
+    return out
+OUT = [(L+5, YF), (R-5, YF), (R, YF+13), (R, YF+16), (R-4, YR), (L+4, YR), (L, YF+16), (L, YF+13)]
+def corps(d, z0, z1):
+    s = pxy(inset(OUT, d) if d else OUT, z0, z1)
+    e = [k for k in s.Edges if abs(k.Vertexes[0].X-k.Vertexes[1].X) < 1e-6 and abs(k.Vertexes[0].Y-k.Vertexes[1].Y) < 1e-6]
+    return s.makeFillet(max(3-d, .5), e)
+def molette(x, y, r, z0, z1, n=48, d=.4):
+    p = [(x+(r-(d if i % 2 else 0))*math.cos(math.pi*i/n), y+(r-(d if i % 2 else 0))*math.sin(math.pi*i/n)) for i in range(2*n)]
+    return pxy(p, z0, z1)
+def secteur(r0, r1, a0, a1, y0, y1):
+    s = Part.makeCylinder(r1, y1-y0, V(0, y0, 0), V(0, 1, 0)).cut(Part.makeCylinder(r0, y1-y0, V(0, y0, 0), V(0, 1, 0)))
+    pts = [(0, 0)] + [(80*math.cos(math.radians(a0+(a1-a0)*i/6)), 80*math.sin(math.radians(a0+(a1-a0)*i/6))) for i in range(7)]
+    return s.common(pxz(pts, y0, y1))
+def bosse(d, dz, z0):
+    """Volume du capot de prisme, reduit de d."""
+    def w(p, z): return poly([V(x, y, z) for x, y in p])
+    a = [(-20+d, -39+d), (20-d, -39+d), (19.4-d, -27), (12-d, YR-.5-d), (-12+d, YR-.5-d), (-19.4+d, -27)]
+    b = [(-16.5+d, -39+d), (16.5-d, -39+d), (15.5-d, -27), (9.8-d, YR-1.5-d), (-9.8+d, YR-1.5-d), (-15.5+d, -27)]
+    k = max(3-d, .8)
+    c = [(-k, -20+d), (k, -20+d), (k, -12), (k, YR-2.5-d), (-k, YR-2.5-d), (-k, -12)]
+    return Part.makeLoft([w(a, z0), w(b, 38.5)], True, True).fuse(Part.makeLoft([w(b, 38.5), w(c, ZP-dz)], True, True))
+
+PIECES = []
+def piece(nom, label, shape, coul, grp, ecl, transp=0, porte=False, visible=True):
+    PIECES.append((nom, label, shape, coul, grp, ecl, transp, porte, visible))
+CHR, NOIR, CUIR = (.80, .80, .82), (.13, .13, .14), (.05, .05, .055)
+ALU, LAIT, VER = (.55, .56, .58), (.78, .65, .35), (.65, .82, .92)
+G1, G2, G3, G4 = "1 - Dos et plan film", "2 - Chassis, chambre et visee", "3 - Capots et commandes", "4 - References"
+
+# ---------- logements
+log_cass = fuse(cz(CX, CY, 13.25, -23.7, 23.7), box(CX-12.8, CX+12.4, CY, YD, -23.7, 23.7))
+log_bob = fuse(cz(BX, BY, 12.5, -21.2, 21.2), box(BX-8.7, BX+10.3, BY, YD, -21.2, 21.2))
+log_pign = fuse(cz(PX, PY, 7.2, -21.2, 21.2), box(PX-7.2, PX+7.2, PY, YD, -21.2, 21.2))
+
+# ---------- 1. chassis
+GL, GP = C("gor_l"), C("gor_p")
+FP = -C("rail_haut")                     # fond du chassis derriere les rails
+RB = min(FP - .1, -min(2.5, C("rideau_y") - .4))   # face avant de la platine de fenetre
+YL = YD - .2                             # portee du chassis sous la porte
+gh, gb = (22.2, 22.2+GL), (-23.2-GL, -23.2)
+ch = fuse(corps(.6, ZS, ZSK), corps(1.3, ZSK, ZJ+1.2))
+ch = cut(ch, box(-200, 200, YL, 50, -200, 200),
+         corps(0, ZS, ZJ+1.2).cut(corps(DE+.2, ZS-1, ZJ+3)).common(box(45, 200, RY-.2, 50, -200, 200)),
+         box(L+6.5, 200, FP, 50, -21.2, 21.2),
+         box(L+6.5, 57, YL-GP, 50, *gh), box(L+6.5, 57, YL-GP, 50, *gb),
+         log_cass, log_bob, log_pign,
+         box(-21, 21, YF-5, -C("rideau_y")-2.6, -17, 60),
+         box(-FL-1, FL+1, -10, RB, -FH-1, FH+1),
+         box(-30, 30, -C("rideau_y")-1.6, RB, -16, 16),
+         box(-FL, FL, -5, 5, -FH, FH),
+         cz(CX, CY, 2.7, 20, 40), cz(BX, BY, 2.2, 20, 40), cz(PX, PY, 1.7, 20, 40),
+         cz(-2.8, YF+10.5, 4.2, ZS-1, ZS+3),
+         box(L-2, HX+3.2, -.3, 50, ZD0, ZD1),
+         box(56.5, 64, -9, -4, 13.5, 20.5))
+ri, rl, re, rx = C("rail_int_z"), C("rail_int_l")/2, C("rail_ext_z"), C("rail_ext_l")/2
+rails = []
+for s in (1, -1):
+    a, b = sorted((s*(ri-rl), s*(ri+rl))); rails.append(box(-31, 31.4, FP-.1, 0, a, b))
+    a, b = sorted((s*(re-rx), s*(re+rx))); rails.append(box(-31, C("pion_x")-1.7, FP-.1, RD, a, b))
+nr = HR + .9
+paliers = []
+for z0, z1 in ((ZD0, -18.4), (16.4, ZD1)):
+    paliers.append(fuse(cz(HX, HY, nr, z0, z1), box(HX-.6, HX+3.6, -1.2, HY, z0, z1)))
+ch = fuse(ch, *(rails + paliers))
+ch = cut(ch, cz(HX, HY, HR+.05, -200, 200), *[cy(C("pion_x"), s*C("pion_z"), 1.2, FP-.1, 3) for s in (1, -1)])
+ch = cut(ch, cy(-47.6, -22.2, .65, -3, 5))
+piece("Chassis", "01 Chassis - fenetre film, rails, logements", ch, ALU, G1, (0, 0, 0))
+
+# ---------- dos
+porte = corps(0, ZD0, ZD1).cut(corps(DE, ZD0-1, ZD1+1)).common(
+    fuse(box(HX+2.5, 200, YD, 50, -200, 200), box(50, 200, RY, 50, -200, 200)))
+cc = cz(CX, CY, 13.4, -30, 30)
+nerv = [box(HX+3.8, 56.5, YL-GP+.5, YD+.1, gh[0]+.2, gh[1]-.2).cut(cc), box(HX+3.8, 56.5, YL-GP+.5, YD+.1, gb[0]+.2, gb[1]-.2).cut(cc)]
+noeud = [cz(HX, HY, nr, -18, 13), box(HX, HX+3, HY+.3, HY+nr, -18, 13)]
+crochet = [box(57.2, 60.9, -8, -5, 14, 20).common(corps(.3, -30, 30))]
+porte = fuse(porte, *(nerv + noeud + crochet))
+fcuir = box(L+9, 54, YR-.6, YR+1, ZD0+2, ZD1-2)
+porte = cut(porte, cz(HX, HY, HR+.05, -200, 200), fcuir)
+piece("Dos", "02 Dos amovible (porte)", porte, NOIR, G1, (0, 62, 0), porte=True)
+piece("Cuir_dos", "03 Gainage du dos", fcuir.common(box(-200, 200, 0, YR, -200, 200)), CUIR, G1, (0, 80, 0), porte=True)
+pl, ph, pe = C("pres_l"), C("pres_h")/2, C("pres_ep")
+px1 = C("pion_x") - 2.2; px0 = px1 - pl; pxm = (px0+px1)/2
+pp = box(px0, px1, RD, RD+pe, -ph, ph)
+pp = pp.makeFillet(2, [e for e in pp.Edges if abs(e.Vertexes[0].Y-e.Vertexes[1].Y) > .5])
+piece("Presse_film", "04 Presse-film", pp, (.22, .22, .24), G1, (0, 34, 0), porte=True)
+y0, y1 = RD+pe, YD
+rs = [(pxm-20, y0), (pxm-18, y0), (pxm, y1-.22), (pxm+18, y0), (pxm+20, y0), (pxm+20, y0+.2), (pxm+18, y0+.2), (pxm+1, y1), (pxm-1, y1), (pxm-18, y0+.2), (pxm-20, y0+.2)]
+piece("Ressorts", "05 Ressorts du presse-film (x2)", Part.makeCompound([pxy(rs, -12, -6), pxy(rs, 6, 12)]), LAIT, G1, (0, 47, 0), porte=True)
+piece("Axe_charniere", "06 Axe de charniere escamotable",
+      fuse(cz(HX, HY, HR, ZD0, ZD1), box(HX-HR, HX+HR, HY, HY+2, 13.6, 15.8)), CHR, G1, (-14, 20, 0))
+piece("Pions", "07 Pions guide-film (x2)", Part.makeCompound([cy(C("pion_x"), s*C("pion_z"), 1.15, FP, 1.6) for s in (1, -1)]), CHR, G1, (0, 14, 0))
+piece("Contact_data", "08 Contact du dos dateur (Recordata)", cy(-47.6, -22.2, .6, -2.8, YL+.1), LAIT, G1, (0, 14, 0))
+
+# ---------- 2. chambre et visee
+ry = -C("rideau_y")
+piece("Rideaux", "09 Rideaux d'obturateur", box(-29.5, 29.5, ry-.4, ry, -15.5, 15.5), (.10, .10, .11), G2, (0, -14, 0))
+FAC = [(-22, ZT-2.3), (-28, 8), (-28, -8), (-22.5, -28.5), (22.5, -28.5), (28, -8), (28, 8), (22, ZT-2.3)]
+fa = fuse(pxz(FAC, -39, YF), cy(0, 0, 28.6, YM+2.5, -39))
+fa = cut(fa, box(-21, 21, -41, YF+1, -17, 25), cy(0, 0, C("gorge")/2+.75, YM-1, -38), box(-19.5, 19.5, -36, YF+1, 20, 60))
+VIS = (90, 207.7, 335)
+vis = lambda r, a, b: [cy(27.3*math.cos(math.radians(t)), 27.3*math.sin(math.radians(t)), r, a, b) for t in VIS]
+fa = cut(fa, *vis(.6, YM+2, YM+6))
+piece("Facade", "10 Facade - boite a miroir", fa, CHR, G2, (0, -62, 0))
+gr = C("gorge")/2
+mo = cy(0, 0, 30, YM, YM+2.5).cut(cy(0, 0, gr+.75, YM-1, YM+4))
+mo = fuse(mo, *[secteur(gr-.1, gr+1.2, a, a+62, YM+.9, YM+2.2) for a in (62, 182, 302)])
+mo = cut(mo, *(vis(.9, YM-1, YM+4) + vis(1.6, YM-1, YM+.9) + [cy(28*math.cos(math.radians(158)), 28*math.sin(math.radians(158)), .9, YM-1, YM+.3)]))
+piece("Monture", "11 Bague de monture OM", mo, CHR, G2, (0, -100, 0))
+piece("Vis_monture", "12 Vis de monture (x3)", Part.makeCompound([a.fuse(b).removeSplitter() for a, b in zip(vis(1.5, YM+.1, YM+.9), vis(.55, YM+.9, YM+5.5))]), CHR, G2, (0, -116, 0))
+bv = cy(0, 0, 31, YM+2.7, -39.2)
+for a0 in (164, -16):
+    bv = bv.fuse(secteur(30, 32.3, a0, a0+30, YM+2.7, -39.2))
+bv = bv.cut(cy(0, 0, 28.8, -60, -30)).removeSplitter()
+piece("Bague_vitesses", "13 Bague des vitesses", bv, CHR, G2, (0, -82, 0))
+YMI = -21.0; ml = C("miroir_h")/2
+k_, e_ = ml/math.sqrt(2), 1.2/math.sqrt(2)   # face reflechissante a 45 deg, coupant l'axe en Y = YMI
+mi = pyz([(YMI-k_, -k_), (YMI+k_, k_), (YMI+k_+e_, k_-e_), (YMI-k_+e_, -k_-e_)], -C("miroir_l")/2, C("miroir_l")/2)
+piece("Miroir", "14 Miroir reflex", mi, (.75, .85, .92), G2, (0, -36, 0))
+ZV = -YMI                                # distance optique miroir - depoli = miroir - film
+piece("Cadre_depoli", "15 Cadre du verre de visee", box(-20.8, 20.8, -34.5, -8, ZV-1.6, ZV).cut(box(-17.7, 17.7, YMI-11.7, YMI+11.7, 0, 50)), NOIR, G2, (0, 0, 40))
+piece("Depoli", "16 Verre de visee", box(-18.6, 18.6, YMI-12.5, YMI+12.5, ZV, ZV+1.5), VER, G2, (0, 0, 48), 40)
+prof = pyz([(-34, ZV+2.2), (-8, ZV+2.2), (-6, 26), (-6, 36), (-15, 46), (-34, 34)], -17, 17)
+pign = pxz([(-15.5, ZV+2), (15.5, ZV+2), (15.5, 30), (1.2, 48.2), (-1.2, 48.2), (-15.5, 30)], -40, 0)
+pr = prof.common(pign).common(fuse(box(-16, 16, -36, 0, 20, 31.2), bosse(1.6, 1.6, 31.2)))
+piece("Prisme", "17 Prisme de visee", pr.removeSplitter(), VER, G2, (0, 0, 60), 35)
+dents = [box(PX-.45, PX+.45, PY+5.6, PY+7.1, z-.95, z+.95) for z in (-14.1, 14.1)]
+pi = [cz(PX, PY, 4, -20.8, 20.8), cz(PX, PY, 6.05, -16.2, -12), cz(PX, PY, 6.05, 12, 16.2), cz(PX, PY, 1.5, 20.8, ZJ+2)]
+for i in range(8):
+    for d in dents:
+        d2 = d.copy(); d2.rotate(V(PX, PY, 0), V(0, 0, 1), 45*i); pi.append(d2)
+pi = fuse(*pi)
+piece("Pignon", "18 Pignon d'entrainement (2 x 8 dents)", pi, NOIR, G2, (0, 26, 0))
+bo = fuse(cz(BX, BY, 7.2, -20.5, 20.5), cz(BX, BY, 9, -20.5, -19.2), cz(BX, BY, 9, 19.2, 20.5))
+fentes = []
+for i in range(6):
+    f = box(BX-.8, BX+.8, BY+4.5, BY+12, -17.6, 17.6); f.rotate(V(BX, BY, 0), V(0, 0, 1), 60*i); fentes.append(f)
+bo = fuse(cut(bo, *fentes), cz(BX, BY, 2, 20.5, ZT+.2))
+piece("Bobine", "19 Bobine receptrice", bo, NOIR, G2, (0, 26, 0))
+
+# ---------- 3. capots et commandes
+ca = fuse(corps(0, ZJ, ZT), corps(0, ZSK, ZJ).common(box(-200, 200, -60, -13, -200, 200)))
+ca = ca.cut(corps(1.2, ZSK-2, ZT-1.2))
+ca = cut(ca.fuse(bosse(0, 0, ZT-2.1)), bosse(1, 1, ZT-3.2), box(-19.5, 19.5, YF-1, YF+8, 10, ZT-2.1))
+ca = cut(ca, box(-9.6, 9.6, -2, 20, ZJ+2, ZJ+12), cz(CX, CY, 2.8, 20, 40), cz(27, -8.2, 2.6, 30, 40), cz(-27.3, -12, 4.1, 30, 40),
+         cz(-44.6, -18.3, 4.5, 30, 40), cz(BX, BY, 4.1, 30, 40))
+piece("Capot", "20 Capot superieur", ca.removeSplitter(), CHR, G3, (0, 0, 85))
+oc = fuse(box(-10.7, 10.7, YR+.02, YR+1.8, ZJ+.1, ZJ+13), box(-9.4, 9.4, .5, YR+.1, ZJ+2.2, ZJ+11.8)).cut(box(-7.5, 7.5, -5, 20, ZJ+3.5, ZJ+10.5))
+piece("Oculaire", "21 Cadre d'oculaire", oc, NOIR, G3, (0, 34, 85))
+piece("Lentille_oculaire", "22 Lentille d'oculaire", box(-7.45, 7.45, 1.5, 3.5, ZJ+3.55, ZJ+10.45), VER, G3, (0, 22, 85), 40)
+gf = fuse(box(-10.4, 10.4, -11, YR-.5, ZP+.05, ZP+1.6), box(-10.4, -9.3, -11, YR-.5, ZP+1.5, ZP+5.2), box(9.3, 10.4, -11, YR-.5, ZP+1.5, ZP+5.2),
+          box(-10.4, -6.25, -11, YR-.5, ZP+3.9, ZP+5.2), box(6.25, 10.4, -11, YR-.5, ZP+3.9, ZP+5.2))
+piece("Griffe", "23 Griffe porte-accessoire (amovible)", gf, CHR, G3, (0, 0, 108))
+bt = molette(CX, CY, 11, ZT+.3, ZT+8.5).cut(box(CX-12, CX+12, CY-.6, CY+.6, ZT+7.7, ZT+9))
+bt = fuse(bt, cz(CX, CY, 2.5, 18, ZT+.4)).cut(box(CX-.6, CX+.6, CY-4, CY+4, 17, 20.5))
+piece("Rembobinage", "24 Bouton et tige de rembobinage", bt, CHR, G3, (0, 0, 118))
+sl = box(26, 28, -14.5, -4.5, ZT+2.2, ZT+3.4); sl.rotate(V(27, -8.2, 0), V(0, 0, 1), 225)
+piece("Selecteur", "25 Selecteur AUTO / OFF / MANUAL", fuse(cz(27, -8.2, 5, ZT+.1, ZT+2.3), cz(27, -8.2, 2.4, ZT-3, ZT+.2), sl), (.25, .25, .27), G3, (0, 0, 104))
+mv = fuse(cz(-27.3, -12, 11, ZT+.1, ZT+2.6), molette(-27.3, -12, 11.2, ZT+3, ZT+9), cz(-27.3, -12, 10.2, ZT+2.5, ZT+3.1), cz(-27.3, -12, 4, ZT-4, ZT+.2))
+piece("Molette_ASA", "26 Molette ASA / correction", mv, NOIR, G3, (0, 0, 104))
+piece("Declencheur", "27 Declencheur", fuse(cz(-44.6, -18.3, 6.3, ZT+.1, ZT+3.2), cz(-44.6, -18.3, 4.3, ZT-4, ZT+5.4)).cut(cz(-44.6, -18.3, 1.1, ZT-1, ZT+9)), CHR, G3, (0, 0, 118))
+le = fuse(cz(BX, BY, 8.2, ZT+.4, ZT+6.4),
+          pxy([(BX, BY+8), (-49.2, -8), (-41, -.2), (-19, -.2), (-17.5, 1.8), (-19, YR-.3), (-50, YR-.3)], ZT+.6, ZT+3))
+piece("Levier", "28 Levier d'armement", le, NOIR, G3, (0, 0, 104))
+se = corps(0, ZB, ZS)
+se = se.makeChamfer(.9, [e for e in se.Edges if abs(e.BoundBox.ZMax-ZB) < 1e-6])
+se = cut(se, corps(1.2, ZB+1.2, ZS+2), cz(-61, -9, 8.7, ZB-1, ZB+2), cz(-40.6, YF+11.5, 7.2, ZB-1, ZB+2), cz(-2.8, YF+10.5, 4.3, ZB-1, ZB+2),
+         cz(-60, YF+6, 1.2, ZB-1, ZB+2), box(24.2, 26.6, -9.5, -3.5, ZB-1, ZB+2))
+piece("Semelle", "29 Semelle", se, CHR, G3, (0, 0, -34))
+f = lambda x, y, r: fuse(cz(x, y, r, ZB+.05, ZB+1.2), cz(x, y, r-1.2, ZB+1.1, ZB+3.6)).cut(box(x-r*.6, x+r*.6, y-.7, y+.7, ZB, ZB+.7))
+piece("Bouchon_piles", "30 Bouchon de piles", f(-61, -9, 8.5), CHR, G3, (0, 0, -52))
+piece("Bouchon_moteur", "31 Bouchon de prise moteur", f(-40.6, YF+11.5, 7), CHR, G3, (0, 0, -52))
+piece("Ecrou_pied", "32 Ecrou de pied 1/4-20", cz(-2.8, YF+10.5, 4.1, ZB, ZS+2.9).cut(cz(-2.8, YF+10.5, 2.6, ZB-1, ZS+1.5)), LAIT, G3, (0, 0, -52))
+fz = [(x*1.012, z*1.03) for x, z in FAC]
+ga = corps(.05, ZS+.1, ZSK-.1).cut(corps(.6, ZS-1, ZSK+1)).cut(pxz(fz, -50, 0))
+piece("Cuir_gauche", "33 Gainage avant, cote armement", ga.common(box(-200, 0, -60, -1.4, -60, 60)), CUIR, G3, (-16, -34, 0))
+piece("Cuir_droit", "34 Gainage avant, cote rembobinage", ga.common(box(0, 200, -60, RY-1, -60, 60)), CUIR, G3, (16, -34, 0))
+rt = fuse(cy(-40, -7.5, 7.7, YF-2.4, YF-.05), pxz([(-42, -7.5), (-38, -7.5), (-38.4, 9), (-41.6, 9)], YF-4.6, YF-2.3), cy(-40, -7.5, 4.6, YF-4.6, YF-2.3))
+piece("Retardateur", "35 Retardateur", rt, NOIR, G3, (0, -48, 0))
+piece("Debrayage", "36 Debrayage de rembobinage (R)", fuse(cy(-40, 23.4, 4.2, YF-1.6, YF-.05), box(-40.9, -39.1, YF-3.2, YF-1.5, 19.6, 27.2)), CHR, G3, (0, -48, 85))
+piece("Prise_synchro", "37 Prise synchro flash", cy(30.5, 18.5, 3, YF-5.5, YF-.05).cut(cy(30.5, 18.5, 1.6, YF-6, YF-1.5)), CHR, G3, (0, -48, 0))
+pit = []
+for x, s in ((L+2.5, -1), (R-2.5, 1)):
+    n = V(s*13, -5, 0); n.normalize(); b = V(x, YF+6.5, 18.2)
+    pit.append(Part.makeCylinder(1.7, 1.9, b+n*.05, n).cut(Part.makeCylinder(.7, 6, b+n*1.1+V(0, 0, -3), V(0, 0, 1))))
+piece("Pitons", "38 Pitons de courroie (x2)", Part.makeCompound(pit), CHR, G3, (0, -22, 0))
+
+# ---------- 4. references
+piece("REF_plan_film", "REF Plan film 36 x 24", Part.Face(poly([V(-FL, 0, -FH), V(FL, 0, -FH), V(FL, 0, FH), V(-FL, 0, FH)])), (1., .15, .1), G4, (0, 0, 0), 40)
+piece("REF_axe_optique", "REF Axe optique", Part.makeLine(V(0, YM-30, 0), V(0, YR+30, 0)), (1., .15, .1), G4, (0, 0, 0))
+piece("REF_cassette", "REF Cassette 135", cz(CX, CY, 12.5, -23.5, 23.5).cut(cz(CX, CY, 3, 10, 30)), (.95, .75, .1), G4, (0, 26, 0), 20, visible=False)
+piece("REF_volume_cassette", "REF Volume libre cote cassette", log_cass, (.2, .7, .3), G4, (0, 0, 0), 60, visible=False)
+piece("REF_volume_recepteur", "REF Volume libre cote bobine (bobine et pignon deposes)", fuse(log_bob, log_pign), (.2, .5, .9), G4, (0, 0, 0), 60, visible=False)
+
+# ---------- ecriture dans le document
+groupes = {}
+for i, g in enumerate((G1, G2, G3, G4), 1):
+    o = doc.getObject("Groupe%d" % i) or doc.addObject("App::DocumentObjectGroup", "Groupe%d" % i)
+    o.Label = g; groupes[g] = o
+for nom, label, s, coul, grp, (ex, ey, ez), transp, porte, vis_ in PIECES:
+    o = doc.getObject(nom); neuf = o is None
+    if neuf: o = doc.addObject("Part::Feature", nom)
+    pla = o.Placement; o.Shape = s; o.Label = label
+    if neuf:
+        groupes[grp].addObject(o)
+        q = "<<Cotes>>."; a = "%souverture_dos * 1 deg" % q
+        rx_ = "(%schar_x * (1 - cos(%s)) + %schar_y * sin(%s)) * 1 mm" % (q, a, q, a)
+        ry_ = "(%schar_y * (1 - cos(%s)) - %schar_x * sin(%s)) * 1 mm" % (q, a, q, a)
+        for ax, e, r in (("x", ex, rx_), ("y", ey, ry_), ("z", ez, None)):
+            t = []
+            if e: t.append("%seclate * %s mm" % (q, e))
+            if porte and r: t.append(r)
+            if t: o.setExpression("Placement.Base." + ax, " + ".join(t))
+        if porte: o.setExpression("Placement.Rotation.Angle", a)
+        if App.GuiUp:
+            v = o.ViewObject; v.ShapeColor = coul; v.Transparency = transp; v.LineWidth = 1.0; v.Visibility = vis_
+            if nom == "REF_axe_optique": v.LineColor = coul; v.LineWidth = 2.0
+    else: o.Placement = pla
+doc.recompute()
